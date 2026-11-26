@@ -94,7 +94,7 @@ class FillTests(unittest.TestCase):
 class StrategyTests(unittest.TestCase):
     def setUp(self):
         self.bars = [bar(0, 99, 99.5, 98.5, 99), bar(1, 99, 104, 98.5, 100)]
-        self.inds = [Indicator(98, 97, 60), Indicator(97, 98, 60)]
+        self.inds = [Indicator(97, 98, 60), Indicator(98, 97, 60)]
 
     def test_cross_bar_entry_cannot_exit_on_its_earlier_high(self):
         result, trades, _ = simulate(self.bars, self.inds)
@@ -106,7 +106,7 @@ class StrategyTests(unittest.TestCase):
 
     def test_two_sided_fee_accounting_and_target_exit(self):
         bars = self.bars + [bar(2, 100, 104, 99, 102)]
-        result, trades, _ = simulate(bars, self.inds + [Indicator(97, 98, 60)])
+        result, trades, _ = simulate(bars, self.inds + [Indicator(98, 97, 60)])
         self.assertEqual(result["closed_trades"], 1)
         self.assertEqual(trades[0]["exit_fill"], 103)
         self.assertAlmostEqual(trades[0]["net_pnl"], 30 - .5 - .515)
@@ -115,7 +115,7 @@ class StrategyTests(unittest.TestCase):
     def test_short_stop_above_entry_and_target_below(self):
         bars = [bar(0, 101, 101.5, 100.5, 101), bar(1, 101, 101.5, 99.5, 100),
                 bar(2, 100, 101, 96, 98)]
-        result, trades, _ = simulate(bars, [Indicator(102, 103, 40), Indicator(103, 102, 40), Indicator(103, 102, 40)])
+        result, trades, _ = simulate(bars, [Indicator(103, 102, 40), Indicator(102, 103, 40), Indicator(102, 103, 40)])
         self.assertEqual(trades[0]["stop"], 102)
         self.assertEqual(trades[0]["target"], 97)
         self.assertAlmostEqual(trades[0]["net_pnl"], 30 - .5 - .485)
@@ -124,24 +124,24 @@ class StrategyTests(unittest.TestCase):
     def test_wick_touch_and_out_of_range_rsi_rejected(self):
         touching = self.bars[:1] + [replace(self.bars[1], low=98)]
         self.assertIsNone(simulate(touching, self.inds)[0]["open_position"])
-        self.assertIsNone(simulate(self.bars, self.inds[:1] + [Indicator(97, 98, 71)])[0]["open_position"])
+        self.assertIsNone(simulate(self.bars, self.inds[:1] + [Indicator(98, 97, 71)])[0]["open_position"])
 
     def test_method_two_waits_for_later_key(self):
         bars = [bar(0, 99, 101, 98.5, 100), bar(1, 98, 99, 95, 96),
                 bar(2, 99, 101, 98.5, 100)]
-        result, _, _ = simulate(bars, [Indicator(97, 98, 60)] * 3, cfg(method="pullback"))
+        result, _, _ = simulate(bars, [Indicator(98, 97, 60)] * 3, cfg(method="pullback"))
         self.assertEqual(result["open_position"]["method"], "L2")
         self.assertEqual(result["open_position"]["entry_time_ms"], 3 * STEP)
 
     def test_exit_candle_cannot_reverse_or_preserve_new_cross(self):
         bars = self.bars + [bar(2, 102, 104, 100, 101), bar(3, 102, 104, 100, 101)]
-        result, trades, _ = simulate(bars, self.inds + [Indicator(106, 105, 40)] * 2, cfg(method="cross"))
+        result, trades, _ = simulate(bars, self.inds + [Indicator(105, 106, 40)] * 2, cfg(method="cross"))
         self.assertEqual(len(trades), 1)
         self.assertIsNone(result["open_position"])
 
     def test_prewindow_setup_is_not_carried_into_entry_window(self):
         bars = self.bars + [bar(2, 99, 102, 98.5, 100)]
-        result, trades, _ = simulate(bars, self.inds + [Indicator(97, 98, 60)],
+        result, trades, _ = simulate(bars, self.inds + [Indicator(98, 97, 60)],
                                      replace(cfg(method="cross"), start_ms=3 * STEP))
         self.assertEqual(trades, [])
         self.assertIsNone(result["open_position"])
@@ -152,7 +152,7 @@ class StrategyTests(unittest.TestCase):
 
     def test_stop_remains_fixed_and_stop_slippage_is_adverse(self):
         bars = self.bars + [bar(2, 100, 102, 97, 99)]
-        result, trades, _ = simulate(bars, self.inds + [Indicator(90, 91, 60)], cfg(slippage_ticks=1))
+        result, trades, _ = simulate(bars, self.inds + [Indicator(91, 90, 60)], cfg(slippage_ticks=1))
         self.assertEqual(trades[0]["stop"], 98)
         self.assertEqual(trades[0]["entry_fill"], 100.01)
         self.assertEqual(trades[0]["exit_fill"], 97.99)
@@ -161,7 +161,7 @@ class StrategyTests(unittest.TestCase):
     def test_quantity_rejection_clears_submitted_setup(self):
         bars = self.bars + [bar(2, 1, 2.1, .99, 2)]
         # First signal is too small for quantity step; second has no new cross.
-        indicators = self.inds + [Indicator(.8, .9, 60)]
+        indicators = self.inds + [Indicator(.9, .8, 60)]
         result, _, _ = simulate(bars, indicators, cfg(initial_capital=10, qty_step=1, method="cross"))
         self.assertEqual(result["rejected_signals"], {"invalid_fill_or_quantity": 1})
         self.assertIsNone(result["open_position"])
@@ -169,7 +169,7 @@ class StrategyTests(unittest.TestCase):
     def test_target_hit_can_be_net_losing_after_fees(self):
         bars = [bar(0, 99, 100, 98, 99), bar(1, 99.995, 100.01, 99.995, 100),
                 bar(2, 100, 100.03, 99.995, 100.02)]
-        indicators = [Indicator(99, 98, 60), Indicator(99.98, 99.99, 60), Indicator(99.98, 99.99, 60)]
+        indicators = [Indicator(98, 99, 60), Indicator(99.99, 99.98, 60), Indicator(99.99, 99.98, 60)]
         result, trades, _ = simulate(bars, indicators)
         self.assertEqual(trades[0]["reason"], "target")
         self.assertLess(trades[0]["net_pnl"], 0)
@@ -177,7 +177,7 @@ class StrategyTests(unittest.TestCase):
 
     def test_audit_records_cross_trigger_and_signal_bar_without_changing_trades(self):
         bars = self.bars + [bar(2, 100, 104, 99, 102)]
-        indicators = self.inds + [Indicator(97, 98, 60)]
+        indicators = self.inds + [Indicator(98, 97, 60)]
         with patch("backtest.indicator_series", return_value=iter(indicators)):
             summary, trades, curve = run_backtest(bars, cfg(), capture_audit=True)
         audit = trades[0].pop("_audit")
@@ -193,13 +193,67 @@ class StrategyTests(unittest.TestCase):
     def test_audit_keeps_earlier_pullback_trigger(self):
         bars = [bar(0, 98, 99, 95, 96), bar(1, 98, 99, 95, 96),
                 bar(2, 99, 101, 98.5, 100)]
-        indicators = [Indicator(97, 98, 60)] * 3
+        indicators = [Indicator(98, 97, 60)] * 3
         with patch("backtest.indicator_series", return_value=iter(indicators)):
             result, _, _ = run_backtest(bars, cfg(method="pullback"), capture_audit=True)
         audit = result["open_position"]["audit"]
         self.assertEqual(audit["trigger_bar_time"], 0)
         self.assertEqual(audit["entry_bar_time"], 2 * STEP // 1000)
         self.assertTrue(all(c["pass"] for c in audit["checks"]))
+
+    def test_real_ema_crossover_uses_fast_ema_stop_in_both_directions(self):
+        # Actual indicator values, without mocking: EMA3 crosses SMA3 at
+        # index 3, whose wick fails; index 4 is the first complete key candle.
+        for side in (1, -1):
+            with self.subTest(side=side):
+                prices = [100, 100 - side, 100 - 2 * side, 100 - side, 100]
+                bars = [bar(i, p - side * .1, p + .15, p - .15, p)
+                        for i, p in enumerate(prices)]
+                settings = cfg(ema_length=3, ma_length=3, rsi_length=2,
+                               long_rsi_min=0, long_rsi_max=100,
+                               short_rsi_min=0, short_rsi_max=100,
+                               method="cross", fixed_margin=100, leverage=10)
+                values = list(indicator_series(bars, settings))
+                result, trades, _ = run_backtest(bars, settings, capture_audit=True)
+                self.assertEqual(trades, [])
+                position = result["open_position"]
+                self.assertEqual(position["side"], side)
+                self.assertEqual(position["entry_bar"], 4)
+                self.assertEqual(position["stop"], 99.44 if side == 1 else 100.56)
+                self.assertNotEqual(position["stop"], round_tick(values[4].sma, .01))
+                self.assertEqual(position["entry_notional"], 1000)
+                self.assertEqual(position["margin_used"], 100)
+                self.assertTrue(all(c["pass"] for c in position["audit"]["checks"]))
+                self.assertEqual(result["strategy_mapping"],
+                                 {"orange": "EMA", "white": "SMA", "fixed_stop": "EMA"})
+
+    def test_sma_crossing_above_ema_cannot_arm_a_long(self):
+        # A valid bullish key alone cannot turn an SMA-up/EMA-down cross
+        # into the EMA-up trigger required by the corrected strategy.
+        result, trades, _ = simulate(self.bars, [Indicator(98, 97, 60), Indicator(97, 98, 60)],
+                                     cfg(method="cross", direction="long"))
+        self.assertEqual(trades, [])
+        self.assertIsNone(result["open_position"])
+
+    def test_method_two_requires_sma_white_line_in_both_directions(self):
+        scenarios = [
+            (1, Indicator(99, 97, 60), bar(0, 98.5, 98.8, 97.5, 98),
+             bar(0, 98.5, 98.8, 95.5, 96), bar(1, 100, 101.5, 99.5, 101)),
+            (-1, Indicator(101, 103, 40), bar(0, 101.5, 102.5, 101, 102),
+             bar(0, 101.5, 104.5, 101, 104), bar(1, 100, 100.5, 98.5, 99)),
+        ]
+        for side, indicator, between, beyond_white, key in scenarios:
+            with self.subTest(side=side):
+                # A close between the two lines crosses EMA's side but not SMA's.
+                result, trades, _ = simulate([between, key], [indicator] * 2, cfg(method="pullback"))
+                self.assertEqual(trades, [])
+                self.assertIsNone(result["open_position"])
+                with patch("backtest.indicator_series", return_value=iter([indicator] * 2)):
+                    result, _, _ = run_backtest([beyond_white, key], cfg(method="pullback"), capture_audit=True)
+                self.assertEqual(result["open_position"]["side"], side)
+                audit = result["open_position"]["audit"]
+                self.assertTrue(all(c["pass"] for c in audit["checks"]))
+                self.assertIn(f"白 SMA {indicator.sma:.5f}", audit["checks"][-1]["value"])
 
 
 class CsvTests(unittest.TestCase):
@@ -220,8 +274,8 @@ class FixedMarginTests(unittest.TestCase):
         self.bars = [bar(0, 99, 99.5, 98.5, 99),
                      bar(1, 99, 104, 98.5, 100),
                      bar(2, 100, 104, 99, 102)]
-        self.inds = [Indicator(98, 97, 60), Indicator(97, 98, 60),
-                     Indicator(97, 98, 60)]
+        self.inds = [Indicator(97, 98, 60), Indicator(98, 97, 60),
+                     Indicator(98, 97, 60)]
 
     def test_fixed_margin_long_uses_leverage_once_and_fees_on_notional(self):
         settings = cfg(fixed_margin=50, leverage=10)
@@ -241,8 +295,8 @@ class FixedMarginTests(unittest.TestCase):
     def test_fixed_margin_short_profit_and_account_balance(self):
         bars = [bar(0, 101, 101.5, 100.5, 101),
                 bar(1, 101, 101.5, 99.5, 100), bar(2, 100, 101, 96, 98)]
-        values = [Indicator(102, 103, 40), Indicator(103, 102, 40),
-                  Indicator(103, 102, 40)]
+        values = [Indicator(103, 102, 40), Indicator(102, 103, 40),
+                  Indicator(102, 103, 40)]
         _, trades, _ = simulate(bars, values, cfg(fixed_margin=50, leverage=10))
         t = trades[0]
         self.assertEqual(t["quantity"], 5)
@@ -256,8 +310,8 @@ class FixedMarginTests(unittest.TestCase):
         bars = self.bars + [bar(3, 99, 99.5, 98.5, 99),
                             bar(4, 99, 104, 98.5, 100),
                             bar(5, 100, 104, 99, 102)]
-        values = self.inds + [Indicator(98, 97, 60), Indicator(97, 98, 60),
-                              Indicator(97, 98, 60)]
+        values = self.inds + [Indicator(97, 98, 60), Indicator(98, 97, 60),
+                              Indicator(98, 97, 60)]
         _, trades, _ = simulate(bars, values, cfg(fixed_margin=50, leverage=10))
         self.assertEqual(len(trades), 2)
         self.assertEqual([t["entry_notional"] for t in trades], [500, 500])

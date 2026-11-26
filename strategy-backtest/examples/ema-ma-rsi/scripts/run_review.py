@@ -215,7 +215,7 @@ def write_candidate(output, summary, payload, start, end):
 
 | 条件 | 做多 | 做空 |
 | --- | --- | --- |
-| 均线 | 橙SMA{cfg['ma_length']}、白EMA{cfg['ema_length']} | 橙SMA{cfg['ma_length']}、白EMA{cfg['ema_length']} |
+| 均线 | 橙EMA{cfg['ema_length']}、白SMA{cfg['ma_length']} | 橙EMA{cfg['ema_length']}、白SMA{cfg['ma_length']} |
 | 方式一 | 橙线上穿白线 | 橙线下穿白线 |
 | 方式二 | 橙在白上；阴线收在白下 | 橙在白下；阳线收在白上 |
 | 关键K | 阳线；最低价严格高于两线 | 阴线；最高价严格低于两线 |

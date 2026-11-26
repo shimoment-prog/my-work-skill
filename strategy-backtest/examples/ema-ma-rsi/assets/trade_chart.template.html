@@ -14,8 +14,8 @@
     <label class="form-check"><input id="eth-all-boxes" type="checkbox" class="form-check-input"><span class="form-check-label">显示所有仓位框</span></label>
   </div>
   <div class="viz-row text-small review-legend" aria-label="图例">
-    <span><i class="review-swatch review-ema"></i><span id="eth-ema-label">白线 EMA</span></span>
-    <span><i class="review-swatch review-sma"></i><span id="eth-sma-label">橙线 SMA</span></span>
+    <span><i class="review-swatch review-ema"></i><span id="eth-ema-label">橙线 EMA</span></span>
+    <span><i class="review-swatch review-sma"></i><span id="eth-sma-label">白线 SMA</span></span>
     <span><i class="review-swatch review-profit"></i>止盈区域</span>
     <span><i class="review-swatch review-stop"></i>止损区域</span>
     <span>▲ 多单关键 K　▼ 空单关键 K　● 平仓</span>
@@ -66,8 +66,8 @@
   #eth-three-day-review .review-legend { gap: calc(var(--font-size-base) * 1.1); }
   #eth-three-day-review .review-legend span { display: inline-flex; gap: calc(var(--font-size-base) * .35); align-items: center; }
   #eth-three-day-review .review-swatch { display: inline-block; width: 20px; height: 3px; }
-  #eth-three-day-review .review-ema { background: var(--foreground); }
-  #eth-three-day-review .review-sma { background: var(--orange); }
+  #eth-three-day-review .review-ema { background: var(--orange); }
+  #eth-three-day-review .review-sma { background: var(--foreground); }
   #eth-three-day-review .review-profit { background: var(--green); height: 9px; }
   #eth-three-day-review .review-stop { background: var(--red); height: 9px; }
   #eth-three-day-review .review-price-wrap { position: relative; isolation: isolate; height: 370px; min-width: 0; width: 100%; max-width: 100%; overflow: hidden; }
@@ -185,11 +185,11 @@
   const priceNode = q('eth-price-chart');
   const rsiNode = q('eth-rsi-chart');
   q('eth-review-heading').textContent = `${symbolLabel} · 逐笔检查`;
-  q('eth-ema-label').textContent = `白线 EMA${emaLength}`;
-  q('eth-sma-label').textContent = `橙线 SMA${maLength}`;
+  q('eth-ema-label').textContent = `橙线 EMA${emaLength}`;
+  q('eth-sma-label').textContent = `白线 SMA${maLength}`;
   q('eth-rsi-label').textContent = `RSI${rsiLength}`;
   q('eth-rsi-ranges').textContent = rsiRangeLabel;
-  priceNode.setAttribute('aria-label', `币安 ${symbolLabel} ${intervalLabel} K 线，白 EMA${emaLength}、橙 SMA${maLength}、关键 K 与每笔固定止盈止损仓位框`);
+  priceNode.setAttribute('aria-label', `币安 ${symbolLabel} ${intervalLabel} K 线，橙 EMA${emaLength}、白 SMA${maLength}、关键 K 与每笔固定止盈止损仓位框`);
   rsiNode.setAttribute('aria-label', `与 K 线同步的 RSI${rsiLength}，${rsiRangeLabel}`);
   const overlay = q('eth-position-overlay');
   let selectedIndex = 0;
@@ -227,14 +227,14 @@
       return {...range, priceRange: { minValue: Math.min(range.priceRange.minValue, t.stop, t.target), maxValue: Math.max(range.priceRange.maxValue, t.stop, t.target) }};
     }
   });
-  const emaOutline = priceChart.addLineSeries({priceFormat:{type:'price',precision:priceDigits,minMove:Number(meta.tick_size)},color: rgba(palette.background, .85), lineWidth: 4, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
-  const emaSeries = priceChart.addLineSeries({priceFormat:{type:'price',precision:priceDigits,minMove:Number(meta.tick_size)},color: palette.text, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
-  const smaSeries = priceChart.addLineSeries({priceFormat:{type:'price',precision:priceDigits,minMove:Number(meta.tick_size)},color: palette.orange, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
+  const smaOutline = priceChart.addLineSeries({priceFormat:{type:'price',precision:priceDigits,minMove:Number(meta.tick_size)},color: rgba(palette.background, .85), lineWidth: 4, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
+  const emaSeries = priceChart.addLineSeries({priceFormat:{type:'price',precision:priceDigits,minMove:Number(meta.tick_size)},color: palette.orange, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
+  const smaSeries = priceChart.addLineSeries({priceFormat:{type:'price',precision:priceDigits,minMove:Number(meta.tick_size)},color: palette.text, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
   const rsiSeries = rsiChart.addLineSeries({color: palette.purple, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } })});
   const rsiReferences = rsiLevels.map(value => rsiSeries.createPriceLine({price:value, color:rgba(palette.muted, .65), lineWidth:1, lineStyle:LC.LineStyle.Dashed, axisLabelVisible:true, title:''}));
   const makeLine = field => bars.filter(b => b[field] !== null && Number.isFinite(b[field])).map(b => ({time: displayTime(b.time), value:b[field]}));
   candleSeries.setData(bars.map(b => ({ time:displayTime(b.time), open:b.open, high:b.high, low:b.low, close:b.close })));
-  emaOutline.setData(makeLine('ema'));
+  smaOutline.setData(makeLine('sma'));
   emaSeries.setData(makeLine('ema'));
   smaSeries.setData(makeLine('sma'));
   rsiSeries.setData(makeLine('rsi'));
@@ -526,9 +526,9 @@
     priceChart.applyOptions(options);
     rsiChart.applyOptions(options);
     candleSeries.applyOptions({upColor:palette.green,downColor:palette.red,wickUpColor:palette.green,wickDownColor:palette.red});
-    emaOutline.applyOptions({color:rgba(palette.background,.85)});
-    emaSeries.applyOptions({color:palette.text});
-    smaSeries.applyOptions({color:palette.orange});
+    smaOutline.applyOptions({color:rgba(palette.background,.85)});
+    emaSeries.applyOptions({color:palette.orange});
+    smaSeries.applyOptions({color:palette.text});
     rsiSeries.applyOptions({color:palette.purple});
     rsiReferences.forEach(line=>line.applyOptions({color:rgba(palette.muted,.65)}));
     markerObjects.forEach(marker => {marker.color=marker.shape==='circle'?palette.muted:marker.shape==='arrowUp'?palette.green:palette.red;});

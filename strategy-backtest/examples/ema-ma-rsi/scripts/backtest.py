@@ -182,7 +182,7 @@ def indicator_series(candles, cfg):
     for bar in candles:
         ema = bar.close if ema is None else alpha * bar.close + (1 - alpha) * ema
         # Decimal price averaging avoids a binary sum drifting just below a
-        # half-tick before the signal's SMA is rounded into a stop order.
+        # half-tick before the line is displayed or used in comparisons.
         closes.append(Decimal(str(bar.close)))
         sma = float(sum(closes) / cfg.ma_length) if len(closes) == cfg.ma_length else None
         if previous is not None:
@@ -252,7 +252,8 @@ def entry_audit(candles, indicators, index, trigger_index, side, method, cfg):
     previous = indicators[trigger_index - 1] if trigger_index else None
     long = side == 1
     cross = method.endswith("1")
-    trend_ok = ind.sma > ind.ema if long else ind.sma < ind.ema
+    # Orange is the fast EMA; white is the slow simple MA (SMA).
+    trend_ok = ind.ema > ind.sma if long else ind.ema < ind.sma
     candle_ok = bar.close > bar.open if long else bar.close < bar.open
     wick_ok = bar.low > max(ind.ema, ind.sma) if long else bar.high < min(ind.ema, ind.sma)
     lo, hi = (cfg.long_rsi_min, cfg.long_rsi_max) if long else (cfg.short_rsi_min, cfg.short_rsi_max)
@@ -261,18 +262,18 @@ def entry_audit(candles, indicators, index, trigger_index, side, method, cfg):
     for i in range(trigger_index if cross else trigger_index + 1, index):
         candidate, values = candles[i], indicators[i]
         key_ok = (candidate.close > candidate.open and candidate.low > max(values.sma, values.ema)
-                  and values.sma > values.ema if long else
+                  and values.ema > values.sma if long else
                   candidate.close < candidate.open and candidate.high < min(values.sma, values.ema)
-                  and values.sma < values.ema)
+                  and values.ema < values.sma)
         if not key_ok or not lo <= values.rsi <= hi:
             continue
-        candidate_stop = round_tick(values.sma, cfg.tick_size)
+        candidate_stop = round_tick(values.ema, cfg.tick_size)
         candidate_target = target_for_reference(candidate.close, candidate_stop, cfg.reward_risk, cfg.tick_size)
         valid_bracket = (side * (candidate.close - candidate_stop) + cfg.tick_size * 1e-9 >= cfg.tick_size
                          and candidate_target > 0 and side * (candidate_target - candidate.close) > 0)
         earlier_keys += bool(valid_bracket)
     checks = [
-        {"label": "均线排列", "value": f"SMA {ind.sma:.5f} {relation} EMA {ind.ema:.5f}", "pass": trend_ok},
+        {"label": "均线排列", "value": f"橙 EMA {ind.ema:.5f} {relation} 白 SMA {ind.sma:.5f}", "pass": trend_ok},
         {"label": "关键 K 阳线" if long else "关键 K 阴线",
          "value": f"收 {bar.close:.2f} {relation} 开 {bar.open:.2f}", "pass": candle_ok},
         {"label": "整根影线在两线上方" if long else "整根影线在两线下方",
@@ -282,21 +283,21 @@ def entry_audit(candles, indicators, index, trigger_index, side, method, cfg):
         {"label": "触发至入场时序", "value": f"触发后 {index-trigger_index} 根；{'允许触发当根' if cross else '必须晚于触发 K'}",
          "pass": index >= trigger_index if cross else index > trigger_index},
         {"label": "等待期间均线方向有效", "value": f"核对 {index-trigger_index+1} 根",
-         "pass": all(v.sma is not None and (v.sma > v.ema if long else v.sma < v.ema)
+         "pass": all(v.sma is not None and (v.ema > v.sma if long else v.ema < v.sma)
                      for v in indicators[trigger_index:index+1])},
         {"label": "首根合格关键 K", "value": f"本次触发后，此前符合关键 K 且止盈止损有效的 K：{earlier_keys} 根",
          "pass": earlier_keys == 0},
     ]
     if cross:
         triggered = previous is not None and previous.sma is not None and (
-            trigger_ind.sma > trigger_ind.ema and previous.sma <= previous.ema if long else
-            trigger_ind.sma < trigger_ind.ema and previous.sma >= previous.ema)
-        checks.append({"label": "方式一交叉触发", "value": "橙线上穿白线" if long else "橙线下穿白线", "pass": triggered})
+            trigger_ind.ema > trigger_ind.sma and previous.ema <= previous.sma if long else
+            trigger_ind.ema < trigger_ind.sma and previous.ema >= previous.sma)
+        checks.append({"label": "方式一交叉触发", "value": "橙 EMA 上穿白 SMA" if long else "橙 EMA 下穿白 SMA", "pass": triggered})
     else:
-        triggered = (trigger.close < trigger.open and trigger.close < trigger_ind.ema and trigger_ind.sma > trigger_ind.ema
-                     if long else trigger.close > trigger.open and trigger.close > trigger_ind.ema and trigger_ind.sma < trigger_ind.ema)
+        triggered = (trigger.close < trigger.open and trigger.close < trigger_ind.sma and trigger_ind.ema > trigger_ind.sma
+                     if long else trigger.close > trigger.open and trigger.close > trigger_ind.sma and trigger_ind.ema < trigger_ind.sma)
         checks.append({"label": "方式二回踩／反弹触发", "value":
-                       f"开 {trigger.open:.2f}，收 {trigger.close:.2f}，白线 {trigger_ind.ema:.5f}", "pass": triggered})
+                       f"开 {trigger.open:.2f}，收 {trigger.close:.2f}，白 SMA {trigger_ind.sma:.5f}", "pass": triggered})
     return {
         "entry_bar_time": bar.open_time_ms // 1000,
         "trigger_bar_time": trigger.open_time_ms // 1000,
@@ -381,7 +382,7 @@ def run_backtest(candles, cfg, capture_audit=False):
             long_cross_bar = short_cross_bar = None
             long_pullback = short_pullback = None
         else:
-            orange, white, rsi = ind.sma, ind.ema, ind.rsi
+            orange, white, rsi = ind.ema, ind.sma, ind.rsi
             long_trend, short_trend = orange > white, orange < white
             if not long_trend:
                 long_armed, long_pullback = False, None
@@ -389,8 +390,8 @@ def run_backtest(candles, cfg, capture_audit=False):
             if not short_trend:
                 short_armed, short_pullback = False, None
                 short_cross_bar = None
-            cross_up = prev is not None and prev.sma is not None and orange > white and prev.sma <= prev.ema
-            cross_down = prev is not None and prev.sma is not None and orange < white and prev.sma >= prev.ema
+            cross_up = prev is not None and prev.sma is not None and orange > white and prev.ema <= prev.sma
+            cross_down = prev is not None and prev.sma is not None and orange < white and prev.ema >= prev.sma
             if long_enabled and cross_enabled and cross_up:
                 long_armed = True
                 long_cross_bar = index
@@ -480,6 +481,8 @@ def run_backtest(candles, cfg, capture_audit=False):
         open_position["balance_after"] = None
     summary = {
         "config": asdict(cfg),
+        "strategy_version": "ema-orange-sma-white-v2",
+        "strategy_mapping": {"orange": "EMA", "white": "SMA", "fixed_stop": "EMA"},
         "entry_close_start_utc_inclusive": utc_text(cfg.start_ms),
         "entry_close_end_utc_inclusive": utc_text(cfg.end_ms),
         "data_first_open_utc": utc_text(candles[0].open_time_ms),
@@ -567,7 +570,7 @@ def write_outputs(output, summary, trades, curve):
             f"| 期末未平仓 | {'有，未计入胜率' if summary['open_position'] else '无'} |", "",
             f"初始资金 {cfg['initial_capital']:g} USDT，{sizing_text}；单边手续费 {cfg['fee_percent']:g}%，滑点 {cfg['slippage_ticks']} 个 tick。",
             f"双触处理：`{cfg['intrabar']}`；tick={cfg['tick_size']}，数量步长={cfg['qty_step']}。", "",
-            "橙线 SMA10、白线 EMA10、RSI14 是默认值，实际参数以 summary.json 为准。仓位比例不是止损风险比例。",
+            "橙线 EMA10、白线 SMA10、RSI14 是默认值；固定止损取关键 K 当时橙色 EMA。实际参数及策略版本以 summary.json 为准。仓位比例不是止损风险比例。",
             "入场在收盘后才生效；入场 K 自己的高低点不能用于提前触发新仓止盈止损。跳空止损按开盘价加不利滑点，跳空越过止盈可按更优开盘价。", "",
             "`stop-first` 对同根双触按止损先到；`tv-path` 按开盘距哪个极值较近决定先走向哪个极值，等距按低点先到。两者都是 OHLC 假设，需要更细周期才能进一步判定。", "",
             "未计永续资金费率，未复刻币安标记价格触发或分档强平；最大回撤仅按收盘权益统计。该结果不能视为与 TradingView 或实盘完全一致。", "",

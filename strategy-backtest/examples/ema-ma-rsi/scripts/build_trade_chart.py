@@ -64,8 +64,8 @@ def make_payload(candles, cfg, summary, trades, display_start, display_end, symb
         item["checks"] += [
             {"label": "收盘参考价入场", "value": f"参考 {reference:.2f}；关键 K 收 {key['close']:.2f}",
              "pass": reference == key["close"]},
-            {"label": "固定橙线止损", "value": f"SMA {key['sma']:.5f} → {stop:.2f}",
-             "pass": stop == round_tick(key["sma"], cfg.tick_size)},
+            {"label": "固定橙线止损", "value": f"EMA {key['ema']:.5f} → {stop:.2f}",
+             "pass": stop == round_tick(key["ema"], cfg.tick_size)},
             {"label": f"固定 {cfg.reward_risk:g}R 目标", "value": f"入场 {reference:.2f}；止损 {stop:.2f}；目标 {target:.2f}",
              "pass": target == target_for_reference(reference, stop, cfg.reward_risk, cfg.tick_size)
                       and side * (target - reference) > 0},
@@ -76,6 +76,7 @@ def make_payload(candles, cfg, summary, trades, display_start, display_end, symb
             "symbol": symbol, "symbol_label": symbol + " 永续",
             "base_asset": symbol[:-4] if symbol.endswith("USDT") else symbol,
             "interval": cfg.interval, "timezone": "Asia/Shanghai",
+            "strategy_mapping": {"orange": "EMA", "white": "SMA", "fixed_stop": "EMA"},
             "ema_length": cfg.ema_length, "ma_length": cfg.ma_length, "rsi_length": cfg.rsi_length,
             "long_rsi_min": cfg.long_rsi_min, "long_rsi_max": cfg.long_rsi_max,
             "short_rsi_min": cfg.short_rsi_min, "short_rsi_max": cfg.short_rsi_max,
