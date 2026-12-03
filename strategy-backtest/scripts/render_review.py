@@ -18,8 +18,9 @@ import shutil
 import subprocess
 import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
+from itertools import groupby
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -167,6 +168,21 @@ def validate_result(raw):
             raise ValueError('indicator.levels must be an array')
         for level in indicator.get('levels', []):
             finite(level, 'indicator level')
+
+    curve = result.get('equity', [])
+    if not isinstance(curve, list):
+        raise ValueError('equity must be an array of snapshots')
+    if meta.get('equity_time_basis', 'timestamp') not in ('timestamp', 'bar_close'):
+        raise ValueError('equity_time_basis must be timestamp or bar_close')
+    previous = -1
+    for index, point in enumerate(curve):
+        if not isinstance(point, dict):
+            raise ValueError(f'equity[{index}] must be an object')
+        time = timestamp(point.get('time'), f'equity[{index}].time')
+        if not start <= time <= end or time <= previous:
+            raise ValueError('equity snapshots must increase strictly within the requested window')
+        finite(point.get('equity'), f'equity[{index}].equity')
+        previous = time
 
     events = result.setdefault('account_events', [])
     if not isinstance(events, list):
@@ -358,13 +374,123 @@ def inline(value):
     return '`' + str(value).replace('`', 'ˋ').replace('|', '\\|').replace('\n', ' ').replace('\r', ' ') + '`'
 
 
+def trade_exit_time(trade):
+    return trade['exit_time'] if trade['exit_time'] is not None else trade['exit_bar_end']
+
+
+def streak_text(trades, currency):
+    closed = sorted((trade for trade in trades if trade['status'] == 'closed'), key=trade_exit_time)
+    longest = {'Win': [], 'Loss': []}
+    for outcome, run in groupby(closed, key=lambda trade: result_name(trade['net_pnl'])):
+        run = list(run)
+        if outcome in longest and len(run) > len(longest[outcome]):
+            longest[outcome] = run
+    lines = []
+    for outcome, label in [('Loss', '最长连亏'), ('Win', '最长连赢')]:
+        run = longest[outcome]
+        if not run:
+            lines.append(f'- {label} 0 笔。')
+            continue
+        ids = inline(run[0]['id'])
+        if len(run) > 1:
+            ids += f" 至 {inline(run[-1]['id'])}"
+        total = sum(decimal(trade['net_pnl']) for trade in run)
+        lines.append(f'- {label} {len(run)} 笔（交易 {ids}，净盈亏 {total:+,.2f} {currency}）。')
+    return '\n'.join(lines)
+
+
+def monthly_equity_chart(path, rows, currency):
+    """Draw a readable full-width chart when Pillow and a scalable font are available."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        mac_font = Path('/System/Library/Fonts/Supplemental/Arial.ttf')
+        font_name = str(mac_font) if mac_font.is_file() else 'DejaVuSans.ttf'
+        axis_font = ImageFont.truetype(font_name, 25)
+        label_font = ImageFont.truetype(font_name, 24)
+    except (ImportError, OSError):
+        return False
+    values = [value for _, _, value in rows]
+    minimum, maximum = min(values), max(values)
+    target = max((maximum - minimum) / 7, 0.01)
+    magnitude = 10 ** math.floor(math.log10(target))
+    step = next(magnitude * factor for factor in (1, 2, 2.5, 5, 10) if magnitude * factor >= target)
+    low = math.floor(minimum / step) * step
+    high = max(low + step, math.ceil(maximum / step) * step)
+    positions = [(index, row) for index, row in enumerate(rows)]
+    label_stride = math.ceil(len(rows) / 13)
+    width = 1440
+    image = Image.new('RGB', (width, 500), '#f8fafc')
+    draw = ImageDraw.Draw(image)
+    digits = max(0, -Decimal(str(step)).normalize().as_tuple().exponent)
+    axis_labels = [f'{low + index * step:,.{digits}f}' for index in range(round((high - low) / step) + 1)]
+    left = int(max(draw.textlength(label, font=axis_font) for label in axis_labels)) + 33
+    top, right, bottom = 64, width - 78, 420
+    ink, grid, blue = '#42536a', '#dbe3ed', '#2765ce'
+    draw.text((left, 24), currency, font=axis_font, fill=ink)
+    for index, label in enumerate(axis_labels):
+        y = bottom - index * step / (high - low) * (bottom - top)
+        draw.line((left, y, right, y), fill=grid, width=2)
+        draw.text((left - 15, y), label, font=axis_font, fill=ink, anchor='rm')
+    points = []
+    for index, (label, _, value) in positions:
+        x = left + (right - left) * index / (len(rows) - 1) if len(rows) > 1 else (left + right) / 2
+        y = bottom - (value - low) / (high - low) * (bottom - top)
+        if (len(rows) - 1 - index) % label_stride == 0:
+            draw.line((x, top, x, bottom), fill=grid, width=1)
+            draw.text((x, bottom + 24), label, font=label_font, fill=ink, anchor='mt')
+        points.append((x, y))
+    draw.line(points, fill=blue, width=5)
+    if len(points) <= 48:
+        for x, y in points:
+            draw.ellipse((x - 7, y - 7, x + 7, y + 7), fill=blue, outline='#ffffff', width=2)
+    image.save(path)
+    return True
+
+
+def write_monthly_equity(output, result):
+    meta = result['meta']
+    points = result.get('equity') or []
+    at_bar_close = bool(points) and meta.get('equity_time_basis') == 'bar_close'
+    if points:
+        definition = ('每月取最后一根已覆盖 K 线的收盘权益。' if at_bar_close
+                      else '每月取最后一个已提供的权益采样点。')
+    else:
+        points = result['account_events']
+        definition = '每月取最后一个已记录的账户权益快照。'
+    if not points:
+        return '本次只有逐笔资金账单。月度曲线需要带时间的权益记录。'
+
+    monthly = {}
+    for point in points:
+        time = point['time']
+        month_time = time - 1 if at_bar_close and time > meta['start_time'] else time
+        month = datetime.fromtimestamp(month_time, timezone.utc).strftime('%Y-%m')
+        monthly[month] = (month, time, point['equity'])
+    rows = list(monthly.values())
+    csv_path = output / 'monthly-equity.csv'
+    with csv_path.open('w', encoding='utf-8', newline='') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['月份', '快照时间（UTC）', '账户权益'])
+        for month, time, value in rows:
+            writer.writerow([month, datetime.fromtimestamp(time, timezone.utc).isoformat(), number(value)])
+
+    caption = definition + '月份按 UTC 归属。'
+    image_path = output / 'monthly-equity.png'
+    if monthly_equity_chart(image_path, rows, meta['currency']):
+        return f'@image path=monthly-equity.png alt="按月查看的账户权益折线图" caption={json.dumps(caption, ensure_ascii=False)}'
+    if len(rows) > 60:
+        return caption + '完整月度明细见 `monthly-equity.csv`。'
+    unit = json.dumps(meta['currency'], ensure_ascii=False)
+    return f'@chart type=line data=monthly-equity.csv x=月份 y=账户权益 unit={unit} title={json.dumps(caption, ensure_ascii=False)}'
+
+
 def write_report(output, result):
     meta, summary = result['meta'], result['summary']
     zone = meta['timezone']
     daily = defaultdict(Decimal)
     for trade in result['trades']:
         if trade['status'] == 'closed':
-            time = trade['exit_time'] if trade['exit_time'] is not None else trade['exit_bar_end']
+            time = trade_exit_time(trade)
             day = datetime.fromtimestamp(time, ZoneInfo(zone)).date().isoformat()
             daily[day] += decimal(trade['net_pnl'])
     # File charts accept at most 60 rows; retain sums by adjacent exit-day groups.
@@ -380,6 +506,8 @@ def write_report(output, result):
     chart = ('@chart type=bar data=daily.csv x=日期或聚合区间 y=净盈亏 unit=' + json.dumps(meta['currency']) +
              ' title="按退出时刻或退出K结束日归集；超60条按相邻日期聚合"') if rows else '本次没有已平仓交易，分日盈亏图为空。'
     currency = inline(meta['currency'])
+    streaks = streak_text(result['trades'], currency)
+    monthly_equity = write_monthly_equity(output, result)
     win_rate = f"{summary['win_rate_percent']:.2f}%" if summary['win_rate_percent'] is not None else '不适用'
     balance_label = '最新账户快照金额' if meta['accounting_mode'] == 'account_snapshots' else '已平仓账面余额'
     snapshot_facts = ''
@@ -413,9 +541,8 @@ def write_report(output, result):
 本次已平仓 **{summary['closed_trades']} 笔**。扣除费用及其他成本后，净盈亏为 **{summary['closed_net_pnl']:.6f}** {currency}，净胜率为{win_rate}。
 
 - {summary['wins']} 笔净盈利、{summary['losses']} 笔净亏损、{summary['flats']} 笔持平。
-- 初始资金{number(meta['initial_capital'])} {currency}；每笔金额含义由本次仓位配置确定。
-- 未平仓{summary['open_trades']}笔，不计入已平仓胜率。
-- 点击“逐笔交易表”查看价格、费用和账户金额。
+- 未平仓 {summary['open_trades']} 笔。
+{streaks}
 
 @answer scope={json.dumps(scope, ensure_ascii=False)}
 @meta locale=zh-CN style=clean
@@ -461,6 +588,10 @@ def write_report(output, result):
 {inline(meta['balance_description'])}
 
 {snapshot_note}
+
+## 账户资金变化 {{#account-equity span=12}}
+
+{monthly_equity}
 
 ## 怎样核对开单条件和图表？ {{#rule-checks}}
 

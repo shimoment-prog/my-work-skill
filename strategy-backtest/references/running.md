@@ -4,11 +4,11 @@
 
 ## 本次策略在工作目录执行
 
-先按用户规则创建本次 `request.json`、数据适配器和策略实现。常见调用形式：
+同一策略的代码放在策略根目录。每个周期的 `request.json`、`data/` 和 `results/` 放在各自的子目录，例如 `1h/`。不同周期共用策略适配器。常见调用形式如下。
 
 ```bash
 python3 ./strategy_adapter.py \
-  --request ./request.json --csv ./data/candles.csv --output ./result.json
+  --request ./1h/request.json --csv ./1h/data/candles.csv --output ./1h/results/result.json
 ```
 
 这是适配器调用约定，不是固定策略引擎。可以使用 pandas、专业回测框架或用户已有实现；新增依赖写入本次工作目录并说明。不要把别的策略名称传给 EMA 示例脚本后宣称已执行新策略。
@@ -17,7 +17,7 @@ python3 ./strategy_adapter.py \
 
 ```bash
 python3 "$SKILL_DIR/scripts/render_review.py" \
-  --result ./result.json --output-dir ./review-output
+  --result ./1h/results/result.json --output-dir ./1h/results/review
 ```
 
 需要指定依赖位置时增加 `--archify-cli /path/to/archify/bin/archify.mjs --node /path/to/node`。默认查找 `~/.agents/skills/archify`、`~/.codex/skills/archify` 与 PATH 中的 Node。调用前读取已安装 Archify skill 的 explainer 说明。
@@ -47,7 +47,7 @@ python3 "$SKILL_DIR/scripts/binance_history.py" \
 
 ## 交付文件
 
-- `review.html`：单文件 K 线、任意指标、仓位和逐笔表，附 Archify 报告。
+- `review.html`：单文件 K 线、指标、仓位和逐笔表，附 Archify 报告。交易结果筛选作用于下拉框、前后导航、图上交易和逐笔表。全区间汇总与完整 CSV 使用全量交易。
 - `trade-ledger.csv`：逐笔价格、净盈亏、费用和账户金额。
 - `result.json` / `summary.json`：标准化逐笔结果、参数与计算摘要。
 - `candidate.archify.md` / `daily.csv`：本次实际数字生成的候选与日盈亏数据。
